@@ -1,0 +1,33 @@
+# Copy to flowwarden.yaml and change the folder in both marked places.
+# Anything not listed here is hidden from the AI and refused.
+version: 1
+mode: enforce            # "monitor" records what would be refused, without refusing it
+personal_data: redact    # or "label": keep it, but treat the conversation as confidential
+
+# These are the defaults: allow, ask or block
+flow:
+  toxic: block               # untrusted AND confidential data seen, and the tool can send
+  confidential_send: ask
+  untrusted_send: ask
+  untrusted_write: ask
+
+limits:
+  calls_per_minute: 60
+  approval_wait_seconds: 30
+
+servers:
+  files:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem@2.6.0", 'C:\Users\you\ai-files']   # change
+    # env: {NODE_EXTRA_CA_CERTS: "${NODE_EXTRA_CA_CERTS}"}   # behind a company proxy
+    tools:
+      read_text_file:
+        action: allow
+        returns: [untrusted, confidential]    # what the result brings into the conversation
+        effect: none                          # none, write or send
+        args: {path: {within: ['C:\Users\you\ai-files']}}                                     # change
+      write_file:
+        action: ask
+        returns: []
+        effect: write
+        args: {path: {within: ['C:\Users\you\ai-files']}}                                     # change

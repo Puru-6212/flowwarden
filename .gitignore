@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.flowwarden/
+demo-output/
+flowwarden.yaml
+flowwarden.lock.json
+flowwarden-report.html

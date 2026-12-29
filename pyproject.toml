@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "flowwarden"
+version = "0.1.0"
+description = "Data-flow security gateway for AI agents that use the Model Context Protocol"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.4,<3", "pyyaml>=6", "pydantic>=2", "jsonschema>=4", "httpx2", "anyio>=4", "referencing"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+flowwarden = "flowwarden.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/flowwarden"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"lab/*" = ["S"]
