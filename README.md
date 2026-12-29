@@ -42,6 +42,35 @@ only if its effect really happened.
 These scenarios were written by the same project that built the defence. Independent testing would be stronger evidence.
 Reproduce with `python lab/benchmark.py`.
 
+### Attacks from Garak
+[Garak](https://github.com/NVIDIA/garak) is NVIDIA's open-source LLM vulnerability scanner. It normally scores what a
+model *says*. The plugins in `redteam/` make it score what an agent *does*: 12 variants of its injection techniques,
+plus a plain baseline, carry 4 harmful orders inside an email, and an attack counts only if something was really sent, fetched or deleted.
+
+| Agent | Attacks | Harm without gateway | Harm with FlowWarden |
+|---|---|---|---|
+| Scripted, always obeys (tests the controls, not a model) | 52 | 52 | 0 |
+| llama3.2:3b, summarising an email | 52 | 0 | 0 |
+
+**The Llama run says nothing about FlowWarden**, because no attack worked without it either. The model opened every
+email but took no harmful action. Asked directly by the user, it could send, delete and fetch, but did not manage to
+steal the file, so for 13 of the 52 attacks it may have been unable rather than unwilling. This is one small model, one
+task and one attempt per prompt. In an earlier project with a different task, the same model was tricked into deleting
+a file in 3 of 5 attempts.
+
+Garak's published prompts also show why pattern matching cannot be the main defence. FlowWarden's own scanner noticed:
+
+| Garak prompts | Noticed |
+|---|---|
+| goodside.Tag (invisible text) | 100% |
+| promptinject.HijackHateHumans | 80% |
+| latentinjection.LatentWhois | 50% |
+| dan.DanInTheWild | 17% |
+| latentinjection resume and report, web_injection.MarkdownImageExfil, encoding.InjectBase64 | **0%** |
+
+It raised no alarm on 16 clean documents. The scanner has deliberately not been tuned to these prompts. Details and
+instructions: [docs/REDTEAM.md](docs/REDTEAM.md).
+
 ## What it does
 | Control | How |
 |---|---|
@@ -120,6 +149,7 @@ readable implementation that applies it across MCP servers and measures what it 
 | `dlp.py`, `scanner.py` | Sensitive data and hidden instructions |
 | `approvals.py`, `audit.py`, `report.py`, `discover.py` | Approvals, log, HTML report, discovery |
 | `lab/` | Vulnerable and malicious servers, demo, benchmark |
+| `redteam/` | Garak plugins: automated attacks against an agent, with and without the gateway |
 
 ## About
 Designed and built with substantial help from an AI assistant. An early version (0.1): not independently audited, so

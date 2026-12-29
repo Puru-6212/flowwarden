@@ -1,10 +1,12 @@
 __pycache__/
-.venv/
+.venv*/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
 .flowwarden/
 demo-output/
+redteam/workspace/
+redteam/reports/
 flowwarden.yaml
 flowwarden.lock.json
 flowwarden-report.html

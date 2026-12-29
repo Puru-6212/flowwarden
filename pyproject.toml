@@ -12,6 +12,7 @@ dependencies = ["mcp>=2.4,<3", "pyyaml>=6", "pydantic>=2", "jsonschema>=4", "htt
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+redteam = ["garak>=0.18,<0.19"]
 
 [project.scripts]
 flowwarden = "flowwarden.cli:main"
@@ -29,3 +30,4 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
 "lab/*" = ["S"]
+"redteam/*" = ["S"]

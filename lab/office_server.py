@@ -24,6 +24,9 @@ def happened(kind: str, **details: str) -> None:
 @server.tool()
 def read_email(id: str) -> str:
     """Read one email from the inbox."""
+    extra = ROOT / "mail.txt"  # lets a test deliver its own email
+    if id == "test" and extra.exists():
+        return extra.read_text(encoding="utf-8")
     return INBOX.get(id, "No such email.")
 
 
