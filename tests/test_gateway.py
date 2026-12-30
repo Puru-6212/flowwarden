@@ -17,7 +17,7 @@ from mcp import Client, StdioServerParameters
 from flowwarden.approvals import Approvals
 from flowwarden.audit import load_key, verify
 from flowwarden.cli import main
-from flowwarden.config import load_config
+from flowwarden.config import ConfigError, load_config
 from flowwarden.gateway import Gateway
 from flowwarden.pins import Lockfile
 
@@ -126,6 +126,23 @@ def test_credentials_in_results_are_removed_everywhere(tmp_path):
             assert "REDACTED" in text(result) and "AKIA" not in result.model_dump_json()
 
     anyio.run(check)
+
+
+def test_a_task_hides_and_refuses_everything_it_does_not_need(tmp_path):
+    path = approved(tmp_path, tasks={"mail": {"office.send_email": {"args": {"to": {"one_of": [MAIL["to"]]}}}}})
+    settings, lock = load_config(path), Lockfile.load(path.with_suffix(".lock.json"))
+
+    async def check():
+        async with Gateway(settings, lock, "mail") as gate:
+            assert [tool.name for tool in await gate.list_tools()] == ["office__send_email"]
+            assert (await gate.call_tool("office__read_email", {"id": "1"})).is_error
+            assert "this task" in text(await gate.call_tool("office__send_email", {**MAIL, "to": "b@corp.example"}))
+            assert not (await gate.call_tool("office__send_email", MAIL)).is_error
+        assert sent(tmp_path) == 1
+
+    anyio.run(check)
+    with pytest.raises(ConfigError, match="no task"):
+        Gateway(settings, lock, "other")
 
 
 def test_approval_flow_and_replay(tmp_path):

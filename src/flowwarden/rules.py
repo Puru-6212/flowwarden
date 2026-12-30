@@ -6,6 +6,7 @@ RULES = {
     "definition-changed": ("MCP03", "Tool definition differs from the approved one"),
     "bad-arguments": ("MCP05", "Arguments do not match the approved schema"),
     "argument-constraint": ("MCP05", "Argument is outside the allowed values"),
+    "outside-task": ("MCP02", "Argument is outside what this task needs"),
     "secret-in-arguments": ("MCP01", "Arguments contain a credential"),
     "toxic-flow": ("MCP10", "Untrusted and confidential data are both in context, and the tool can send"),
     "confidential-send": ("MCP10", "Confidential data is in context and the tool can send"),

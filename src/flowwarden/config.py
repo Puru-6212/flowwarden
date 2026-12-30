@@ -100,6 +100,12 @@ class ServerConfig(Strict):
         return {k: re.sub(r"\$\{(\w+)\}", replace, v) for k, v in self.env.items()}
 
 
+class TaskTool(Strict):
+    """Extra limits for one tool in one task. They are added to the tool's own limits, never replace them."""
+
+    args: dict[str, Constraint] = Field(default_factory=dict)
+
+
 class FlowRules(Strict):
     toxic: FlowAction = "block"  # untrusted + confidential, then send
     confidential_send: FlowAction = "ask"
@@ -127,6 +133,18 @@ class Config(Strict):
     flow: FlowRules = Field(default_factory=FlowRules)
     limits: Limits = Field(default_factory=Limits)
     servers: dict[str, ServerConfig]
+    # task name -> "server.tool" -> limits. A tool that is not listed is not available in that task
+    tasks: dict[str, dict[str, TaskTool]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_tasks(self) -> Config:
+        for task, tools in self.tasks.items():
+            for name in tools:
+                server, _, tool = name.partition(".")
+                policy = self.servers[server].tools.get(tool) if server in self.servers else None
+                if policy is None or policy.action == "deny":
+                    raise ValueError(f"task {task!r} uses {name!r}, which the policy does not allow")
+        return self
 
     @model_validator(mode="after")
     def check_names(self) -> Config:

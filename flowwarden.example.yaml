@@ -31,3 +31,8 @@ servers:
         returns: []
         effect: write
         args: {path: {within: ['C:\Users\you\ai-files']}}                                     # change
+
+# Optional: run with "--task read-only" to allow only these tools, with extra limits if given
+tasks:
+  read-only:
+    files.read_text_file: {}

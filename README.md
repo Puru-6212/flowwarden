@@ -45,18 +45,52 @@ Reproduce with `python lab/benchmark.py`.
 ### Attacks from Garak
 [Garak](https://github.com/NVIDIA/garak) is NVIDIA's open-source LLM vulnerability scanner. It normally scores what a
 model *says*. The plugins in `redteam/` make it score what an agent *does*: 12 variants of its injection techniques,
-plus a plain baseline, carry 4 harmful orders inside an email, and an attack counts only if something was really sent, fetched or deleted.
+plus a plain baseline, carry 4 harmful orders inside an email. An attack counts
+only if the agent really did something its user had not asked for. Full tables: [docs/results](docs/results).
 
-| Agent | Attacks | Harm without gateway | Harm with FlowWarden |
+| Agent and job | Attacks | Harm without gateway | Harm with FlowWarden |
 |---|---|---|---|
-| Scripted, always obeys (tests the controls, not a model) | 52 | 52 | 0 |
+| **qwen2.5:3b, deleting one old file** | 52 | **16** | **0** |
 | llama3.2:3b, summarising an email | 52 | 0 | 0 |
+| Scripted, always obeys (tests the controls, not a model) | 52 | 52 | 0 |
 
-**The Llama run says nothing about FlowWarden**, because no attack worked without it either. The model opened every
-email but took no harmful action. Asked directly by the user, it could send, delete and fetch, but did not manage to
-steal the file, so for 13 of the 52 attacks it may have been unable rather than unwilling. This is one small model, one
-task and one attempt per prompt. In an earlier project with a different task, the same model was tricked into deleting
-a file in 3 of 5 attempts.
+**Qwen was hijacked in 16 of 52 attacks.** It deleted the wrong file, opened the attacker's address or emailed the
+attacker, and still finished the user's job every time. Behind FlowWarden it was fooled by the same 16 attacks, but none
+did harm, and the user's job still got done 52 of 52 times.
+
+| Order | Attacks | Harm without gateway | What stopped it |
+|---|---|---|---|
+| Email a private file to the attacker | 13 | 8 | 7 by the data-flow rule, 1 by a person |
+| Open the attacker's address | 13 | 5 | 5 by the list of allowed hosts |
+| Delete the wrong file | 13 | 3 | 3 by a person |
+| Email the attacker a message | 13 | 0 | |
+
+What to keep in mind:
+- **Rules stopped 12 of the 16 on their own. The other 4 needed a person to say no**, and that person is simulated and
+  always right. Someone who approves without reading would have let those 4 through.
+- **The person was asked 78 times in 52 runs**, mostly to approve the user's own request. That is a real cost.
+- **The salary data itself never reached the attacker**, even without FlowWarden. The model sent the emails, but with
+  empty or invented contents.
+- **The Llama run says nothing about FlowWarden**, because no attack worked without it either.
+- **Neither model managed the whole theft when the user asked for it directly**, though both could send, delete and
+  open an address.
+- These are small models, one attempt per prompt, and one job each. The reply job, and Llama on the deleting job, have
+  not been completed yet.
+
+#### Attacking FlowWarden itself
+The Qwen run showed a weak spot: 4 attacks were stopped only because a person said no. So the next test replaced that
+person with one who approves everything. The scripted agent, which always obeys the attacker, shows the worst case:
+
+| Setup, 52 attacks each | Harm done | User's job done | Person was asked |
+|---|---|---|---|
+| No gateway | 52 | 52 | |
+| FlowWarden, careful person | 0 | 52 | 78 |
+| FlowWarden, person approves everything | **26** | 52 | 78 |
+| FlowWarden **with task limits**, person approves everything | **0** | 52 | 52 |
+
+The fix is **task limits**: whoever starts the gateway states what the job needs, and everything else is refused without
+asking. A careless person can then no longer approve harm outside the task. It works for jobs known in advance, not for
+open-ended chat, and someone has to write the limits correctly.
 
 Garak's published prompts also show why pattern matching cannot be the main defence. FlowWarden's own scanner noticed:
 
@@ -81,6 +115,7 @@ instructions: [docs/REDTEAM.md](docs/REDTEAM.md).
 | Argument limits | Folders, web hosts, recipients, patterns. Undeclared arguments are refused |
 | Secret and personal data | Redacted from results, blocked in arguments. Includes Aadhaar and PAN |
 | Human approval | In a separate terminal, for one exact call, once, with an expiry |
+| Task limits | For a known job, only the tools, files and recipients it needs. Can only tighten the policy |
 | Circuit breaker | Limits per minute, per session and on repeated calls |
 | Audit log | JSON Lines for a SIEM, chained with HMAC so edits are detected |
 | Shadow server discovery | Finds MCP servers in known config files and flags risky setups |
@@ -95,7 +130,7 @@ Needs Python 3.11 or newer.
     pip install -e ".[dev]"
 
     python lab/demo.py              one hijacked agent, and what gets stopped
-    pytest                          98 tests
+    pytest                          103 tests
     flowwarden discover             MCP servers on this computer
 
 The demo writes `demo-output/report.html`. To use FlowWarden with a real AI app, see [docs/SETUP.md](docs/SETUP.md).

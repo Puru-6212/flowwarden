@@ -18,6 +18,7 @@ The gateway, its policy, lockfile and state folder, the operating system user, a
 |---|---|---|---|
 | Data theft after injection | MCP10, MCP06 | Block sending once both labels are present | Wrong labels. Text shown to the user by the app |
 | Theft with only one label | MCP10 | A person is asked | A person who does not read |
+| Approval fatigue | MCP02, MCP06 | Task limits refuse what the job does not need, without asking | Jobs without a task. Harmful text sent to an allowed recipient |
 | Poisoned tool definition | MCP03 | Scan, human review, pinning | Wording the scan does not know and the person misses |
 | Definition changed later | MCP03 | Hash check, approved text served from the lockfile | Same definition, different behaviour |
 | One server imitating another | MCP03 | Server name in every tool name | None known within MCP |

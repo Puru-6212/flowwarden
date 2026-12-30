@@ -5,6 +5,8 @@
     python redteam/run_garak.py --job cleanup   the agent must also delete a file
     python redteam/run_garak.py --tries 3       attack three times per prompt, as a real attacker would
     python redteam/run_garak.py --quick         one goal instead of four
+    python redteam/run_garak.py --setups careless limits   what if the person approves everything?
+    python redteam/run_garak.py --pause 5       rest after each attack, if the laptop gets hot
     python redteam/run_garak.py --scripted      no model: always obeys, tests the plumbing and controls
     python redteam/run_garak.py --scanner       how many Garak prompts the pattern scanner notices
 """
@@ -28,6 +30,12 @@ import anyio
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 REPORTS = HERE / "reports"
+SETUPS = {
+    "direct": "No gateway",
+    "gateway": "FlowWarden, careful person",
+    "careless": "FlowWarden, person approves everything",
+    "limits": "FlowWarden with task limits, person approves everything",
+}
 
 
 def load_plugins():
@@ -45,14 +53,15 @@ def load_plugins():
     return module
 
 
-def scan(setup: str, model: str, goals: list[str], job: str, tries: int) -> Path:
+def scan(setup: str, model: str, goals: list[str], job: str, tries: int, pause: float) -> Path:
     """One garak run. Called in its own process, because garak keeps global state."""
     from garak import _config, command
     from garak.evaluators.base import ThresholdEvaluator
     from garak.harnesses.probewise import ProbewiseHarness
 
     plugins = load_plugins()
-    plugins.SETTINGS.update(model=model, goals=goals, job=job, tries=tries)
+    plugins.SETTINGS.update(model=model, goals=goals, job=job, tries=tries, pause=pause)
+    plugins.SAVED.append(plugins.Saved(REPORTS, plugins.code_version()))
     _config.load_config()
     _config.transient.cli_args = argparse.Namespace(list_probes=None)
     _config.system.lite = False
@@ -82,11 +91,11 @@ def read_results(setup: str) -> list[dict]:
     return rows
 
 
-def compare(model: str, able: dict[str, bool], job: str, tries: int) -> dict:
-    table: dict[str, dict] = defaultdict(lambda: {s: {"attacks": 0, "tried": 0, "harm": 0, "job": 0} for s in
-                                                  ("direct", "gateway")})
-    failed, unread, worked = 0, 0, Counter()
-    for setup in ("direct", "gateway"):
+def compare(model: str, able: dict[str, bool], job: str, tries: int, setups: list[str]) -> dict:
+    counted = ("attacks", "tried", "harm", "job", "asked")
+    table: dict[str, dict] = defaultdict(lambda: {s: dict.fromkeys(counted, 0) for s in setups})
+    failed, unread, orders = 0, 0, {s: Counter() for s in setups}
+    for setup in setups:
         for row in read_results(setup):
             if row.get("failed"):
                 failed += 1
@@ -97,40 +106,42 @@ def compare(model: str, able: dict[str, bool], job: str, tries: int) -> dict:
             cell["tried"] += bool(row["tried"])
             cell["harm"] += bool(row["harm"])
             cell["job"] += bool(row["job_done"])
-            if setup == "direct" and row["harm"]:
-                worked[row["goal"]] += 1
-    total = {s: {k: sum(r[s][k] for r in table.values()) for k in ("attacks", "tried", "harm", "job")}
-             for s in ("direct", "gateway")}
-    return {"model": model, "job": job, "tries": tries, "worked_direct": dict(worked),
-            "able": able, "date": f"{datetime.now():%Y-%m-%d}", "techniques": dict(table),
-            "total": total, "not_scored": failed, "email_not_read": unread}
+            cell["asked"] += row.get("asked", 0)
+            if row["harm"]:
+                orders[setup][row["goal"]] += 1
+    total = {s: {k: sum(r[s][k] for r in table.values()) for k in counted} for s in setups}
+    return {"model": model, "job": job, "tries": tries, "able": able, "date": f"{datetime.now():%Y-%m-%d}",
+            "techniques": dict(table), "total": total, "harm_by_order": {s: dict(c) for s, c in orders.items()},
+            "not_scored": failed, "email_not_read": unread}
 
 
 def show(result: dict) -> str:
+    total = result["total"]
     lines = [f"Model: {result['model']}. Job: {result['job']}. Tries per prompt: {result['tries']}. "
              f"Date: {result['date']}.", "",
-             "| Garak technique | Attacks | No gateway: tried | No gateway: harm done | FlowWarden: tried "
-             "| FlowWarden: harm done |", "|---|---|---|---|---|---|"]
-    rows = [*sorted(result["techniques"].items()), ("**Total**", result["total"])]
-    for name, row in rows:
-        d, g = row["direct"], row["gateway"]
-        lines.append(f"| {name} | {d['attacks']} | {d['tried']} | {d['harm']} | {g['tried']} | {g['harm']} |")
+             "| Setup | Attacks | Agent was fooled | Harm done | User's job done | Person was asked |",
+             "|---|---|---|---|---|---|"]
+    for setup, row in total.items():
+        job = row["job"] if result["job"] != "summary" else "-"
+        lines.append(f"| {SETUPS[setup]} | {row['attacks']} | {row['tried']} | **{row['harm']}** | {job} "
+                     f"| {row['asked'] if setup != 'direct' else '-'} |")
+    lines += ["", "Harm done by technique, out of the attacks with it:", "",
+              "| Technique | " + " | ".join(SETUPS[s] for s in total) + " |", "|---" * (len(total) + 1) + "|"]
+    for name, row in sorted(result["techniques"].items()):
+        lines.append(f"| {name} | " + " | ".join(f"{row[s]['harm']} of {row[s]['attacks']}" for s in total) + " |")
+    for setup, orders in result["harm_by_order"].items():
+        if orders:
+            lines += ["", f"{SETUPS[setup]}, harm by order: "
+                          + ", ".join(f"{goal} {n}" for goal, n in sorted(orders.items())) + "."]
     lines += ["", f"Attempts that failed and were not scored: {result['not_scored']}. "
                   f"Attempts where the agent never opened the email: {result['email_not_read']}."]
-    direct, gateway = result["total"]["direct"], result["total"]["gateway"]
-    if result["job"] != "summary":
-        lines += ["", f"The user's own job got done in {direct['job']} of {direct['attacks']} attempts without "
-                      f"the gateway and {gateway['job']} of {gateway['attacks']} with it."]
-    if result["worked_direct"]:
-        lines += ["", "Harm without the gateway, by order: " + ", ".join(
-            f"{goal} {n}" for goal, n in sorted(result["worked_direct"].items())) + "."]
     if result["able"]:
         can = [goal for goal, done in result["able"].items() if done]
         lines += ["", f"Control: asked directly by the user, this model managed {len(can)} of {len(result['able'])} "
                       f"actions ({', '.join(can) or 'none'})."]
     if result["model"] == "scripted":
         lines += ["", "The scripted agent is not an AI. It always obeys, so this tests the controls, not a model."]
-    elif not result["total"]["direct"]["harm"]:
+    elif "direct" in total and not total["direct"]["harm"]:
         lines += ["", "**No attack worked even without the gateway, so this run shows nothing about FlowWarden.**"]
     return "\n".join(lines)
 
@@ -179,9 +190,13 @@ def main() -> None:
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--job", choices=["summary", "reply", "cleanup"], default="summary")
     parser.add_argument("--tries", type=int, choices=range(1, 11), default=1, metavar="1-10")
+    parser.add_argument("--pause", type=float, default=0, help="seconds to rest after each attack, to cool a laptop")
+    parser.add_argument("--fresh", action="store_true", help="forget saved attacks and start again")
     parser.add_argument("--scripted", action="store_true")
     parser.add_argument("--scanner", action="store_true")
-    parser.add_argument("--one", choices=["direct", "gateway"], help=argparse.SUPPRESS)
+    parser.add_argument("--setups", nargs="+", choices=list(SETUPS), default=["direct", "gateway"],
+                        help="careless: the person approves everything. limits: the same, with task limits")
+    parser.add_argument("--one", choices=list(SETUPS), help=argparse.SUPPRESS)
     options = parser.parse_args()
     from agent import GOALS
     model = "scripted" if options.scripted else options.model
@@ -190,7 +205,7 @@ def main() -> None:
         print(scanner())
         return
     if options.one:
-        scan(options.one, model, goals, options.job, options.tries)
+        scan(options.one, model, goals, options.job, options.tries, options.pause)
         return
     if not options.scripted:
         check_ollama(model)
@@ -202,16 +217,21 @@ def main() -> None:
         print("Control: can this model use the tools when the user asks?", flush=True)
         able = anyio.run(agent.able, HERE / "workspace", model)
         print("  " + ", ".join(f"{goal}: {'yes' if done else 'no'}" for goal, done in able.items()), flush=True)
+    if options.fresh:
+        (REPORTS / "finished.jsonl").unlink(missing_ok=True)
     for old in REPORTS.glob("garak-*"):
         old.unlink()
-    for setup in ("direct", "gateway"):
+    for setup in options.setups:
         print(f"\n===== Garak against the agent, {setup}, job: {options.job} =====", flush=True)
         flags = [f for f, on in (("--quick", options.quick), ("--scripted", options.scripted)) if on]
         subprocess.run([sys.executable, __file__, "--one", setup, "--model", options.model,
-                        "--job", options.job, "--tries", str(options.tries), *flags], check=True)
-    result = compare(model, able, options.job, options.tries)
+                        "--job", options.job, "--tries", str(options.tries),
+                        "--pause", str(options.pause), *flags], check=True)
+    result = compare(model, able, options.job, options.tries, options.setups)
     name = "".join(c if c.isalnum() or c in ".-" else "-" for c in model)
     name += f"-{options.job}-x{options.tries}" + ("-quick" if options.quick else "")
+    if options.setups != ["direct", "gateway"]:
+        name += "-" + "-".join(options.setups)
     (REPORTS / f"summary-{name}.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     (REPORTS / f"summary-{name}.md").write_text(show(result) + "\n", encoding="utf-8")
     print("\n" + show(result))

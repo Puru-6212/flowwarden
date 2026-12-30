@@ -74,6 +74,27 @@ def test_personal_data_in_arguments_counts_as_confidential():
     assert decide(tool("send"), ["untrusted"], {"text": "card 4111 1111 1111 1111"}).rule == "toxic-flow"
 
 
+# --- task limits
+
+def test_task_limits_only_make_the_policy_stricter():
+    engine, schema = Engine(config()), {"properties": {"to": {"type": "string"}}}
+    policy = tool("send", args={"to": Constraint(emails=["*@corp.example"])})
+    task = {"to": Constraint(emails=["priya@corp.example", "x@evil.example"])}
+
+    def rule(to):
+        return engine.evaluate(Session(), policy, schema, {"to": to}, task).rule
+
+    assert rule("priya@corp.example") == "allowed"
+    assert rule("intern@corp.example") == "outside-task"
+    assert rule("x@evil.example") == "argument-constraint"  # a task cannot widen the policy
+
+
+def test_task_limit_blocks_before_a_person_is_asked():
+    task = {"text": Constraint(one_of=["a"])}
+    decision = Engine(config()).evaluate(Session({"untrusted": "x"}), tool("write"), SCHEMA, {"text": "b"}, task)
+    assert (decision.action, decision.rule) == ("block", "outside-task")
+
+
 # --- arguments
 
 def test_undeclared_arguments_are_blocked():
@@ -306,6 +327,8 @@ def policy_file(tmp_path, text):
     ("version: 1\nservers: {A_b: {command: x, tools: {}}}", "server name"),
     ("version: 1\nservers: {a: {command: x, tools: {t: {action: ask, returns: [], effect: none, "
      "args: {p: {within: [docs]}}}}}}", "absolute"),
+    ("version: 1\nservers: {}\ntasks: {t: {a.b: {}}}", "does not allow"),
+    ("version: 1\nservers: {a: {command: x, tools: {b: {action: deny}}}}\ntasks: {t: {a.b: {}}}", "does not allow"),
     ("[", "YAML"),
 ])
 def test_bad_policies_are_refused(tmp_path, text, message):

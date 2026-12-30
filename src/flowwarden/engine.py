@@ -11,7 +11,7 @@ from typing import Any, Literal
 import jsonschema
 from referencing import Registry
 
-from .config import Config, ToolPolicy
+from .config import Config, Constraint, ToolPolicy
 from .constraints import problem
 from .dlp import is_secret, redact_data
 from .pins import sha256
@@ -62,11 +62,13 @@ class Engine:
         return None
 
     def evaluate(self, session: Session, policy: ToolPolicy, schema: dict[str, Any],
-                 args: dict[str, Any]) -> Decision:
+                 args: dict[str, Any], task: dict[str, Constraint] | None = None) -> Decision:
         """Hard rules first, then data flow, then approval. Nothing later can undo a block."""
         if policy.action == "deny":
             return Decision("block", "denied-by-policy")
         if found := self._argument_problem(policy, schema, args):
+            return found
+        if found := self._outside_limits(task or {}, args, "outside-task"):
             return found
         kinds = {kind for kind in redact_data(args)[1]}
         if secrets := sorted(k for k in kinds if is_secret(k)):
@@ -93,13 +95,17 @@ class Engine:
             return Decision("block", "bad-arguments", f"{where} fails '{error.validator}'")
         except Exception:  # a broken or hostile schema must not let the call through
             return Decision("block", "bad-arguments", "the approved schema cannot be checked")
-        for name, limit in policy.args.items():
+        return self._outside_limits(policy.args, args, "argument-constraint")
+
+    @staticmethod
+    def _outside_limits(limits: dict[str, Constraint], args: dict[str, Any], rule: str) -> Decision | None:
+        for name, limit in limits.items():
             if name not in args:
                 if limit.optional:
                     continue
-                return Decision("block", "argument-constraint", f"{name}: missing")
+                return Decision("block", rule, f"{name}: missing")
             if found := problem(args[name], limit):
-                return Decision("block", "argument-constraint", f"{name}: {found}")
+                return Decision("block", rule, f"{name}: {found}")
         return None
 
     def _flow(self, session: Session, policy: ToolPolicy, personal: bool) -> Decision:

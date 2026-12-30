@@ -35,6 +35,19 @@ Start with a test folder and no company data.
        flowwarden report
        flowwarden discover
 
+## Limit each job with a task
+Approval prompts only help if someone reads them. If a job is known in advance, state what it needs, and everything else
+is refused without asking:
+
+    tasks:
+      weekly-reply:
+        mail.read_email: {}
+        mail.send_email: {args: {to: {one_of: [priya@corp.example]}}}
+
+Start the gateway with that task: `flowwarden -c ... run --task weekly-reply`. Tools that are not listed disappear, and
+limits are added to the policy, so a task can only make it stricter. The task is chosen where the AI app starts the
+gateway, so the model cannot change it. This suits repeated and scheduled jobs. For open-ended chat, leave it out.
+
 ## Rolling out to a team
 1. Run `flowwarden discover` to see what is already in use.
 2. Start with `mode: monitor`. It records `would-block` and `would-ask` without refusing. Definition checks, argument

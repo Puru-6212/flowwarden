@@ -21,7 +21,7 @@ from mcp.server.stdio import stdio_server
 from . import __version__
 from .approvals import Approvals
 from .audit import AuditLog, load_key
-from .config import Config, ConfigError, ServerConfig, ToolPolicy
+from .config import Config, ConfigError, Constraint, ServerConfig, ToolPolicy
 from .dlp import map_strings, redact
 from .engine import Decision, Engine, Session
 from .pins import Lockfile, definition_of, exposed_name, launch_hash, sha256
@@ -75,6 +75,7 @@ class Tool:
     name: str
     policy: ToolPolicy
     definition: dict[str, Any]  # the approved one, never the live one
+    task: dict[str, Constraint] = field(default_factory=dict)  # extra limits of the current task
 
 
 @dataclass
@@ -85,8 +86,12 @@ class Upstream:
 
 
 class Gateway:
-    def __init__(self, config: Config, lockfile: Lockfile):
-        self.config, state = config, Path(config.state_dir)
+    def __init__(self, config: Config, lockfile: Lockfile, task: str | None = None):
+        """The task is chosen by whoever starts the gateway. The model cannot choose or change it."""
+        if task is not None and task not in config.tasks:
+            raise ConfigError(f"no task called {task!r} in the policy")
+        needed = config.tasks[task] if task is not None else None
+        self.config, self.task, state = config, task, Path(config.state_dir)
         self.engine, self.session = Engine(config), Session()
         self.audit = AuditLog(state, load_key(state))
         self.approvals = Approvals(state, config.limits.approval_ttl_seconds)
@@ -101,16 +106,18 @@ class Gateway:
                 continue
             for name, policy in settings.tools.items():
                 definition = lockfile.definition(server, name)
-                if policy.action == "deny":
+                if policy.action == "deny" or (needed is not None and f"{server}.{name}" not in needed):
                     continue
                 if definition is None:
                     log.warning("%s.%s is in the policy but not approved", server, name)
                     continue
-                self.tools[exposed_name(server, name)] = Tool(server, name, policy, definition)
+                self.tools[exposed_name(server, name)] = Tool(
+                    server, name, policy, definition, needed[f"{server}.{name}"].args if needed is not None else {})
 
     async def __aenter__(self) -> Gateway:
         await self._tasks.__aenter__()
-        self.audit.write("session-start", version=__version__, mode=self.config.mode)
+        self.audit.write("session-start", version=__version__, mode=self.config.mode,
+                         task=self.task or "")
         for name in sorted({tool.server for tool in self.tools.values()}):
             with anyio.move_on_after(60) as wait:
                 await self._tasks.start(self._run_upstream, name)
@@ -216,7 +223,7 @@ class Gateway:
         return await self._forward(name, tool, args)
 
     def _evaluate(self, tool: Tool, args: dict[str, Any]) -> Decision:
-        return self.engine.evaluate(self.session, tool.policy, tool.definition["inputSchema"], args)
+        return self.engine.evaluate(self.session, tool.policy, tool.definition["inputSchema"], args, tool.task)
 
     def _block(self, name: str, args: dict[str, Any], decision: Decision) -> types.CallToolResult:
         self.audit.write("decision", tool=redact(name)[0][:100], outcome="blocked", rule=decision.rule,
@@ -314,8 +321,8 @@ def _refusal(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
 
 
-async def serve(config: Config, lockfile: Lockfile) -> None:
-    async with Gateway(config, lockfile) as gateway:
+async def serve(config: Config, lockfile: Lockfile, task: str | None = None) -> None:
+    async with Gateway(config, lockfile, task) as gateway:
         server = gateway.as_server()
         async with stdio_server() as (reader, writer):
             await server.run(reader, writer, server.create_initialization_options())

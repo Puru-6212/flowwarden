@@ -120,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-c", "--config", type=Path, default=Path("flowwarden.yaml"))
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run", help="start the gateway (used by the AI app)")
+    item = commands.add_parser("run", help="start the gateway (used by the AI app)")
+    item.add_argument("--task", help="allow only what this task from the policy needs")
     commands.add_parser("check", help="validate the policy file")
     item = commands.add_parser("approve", help="review tool definitions and pin them")
     item.add_argument("server", nargs="?")
@@ -165,12 +166,13 @@ def run(options: argparse.Namespace) -> int:
     state = Path(config.state_dir)
     if options.command == "check":
         tools = [t for s in config.servers.values() for t in s.tools.values()]
-        print(f"Policy is valid: {len(config.servers)} servers, {len(tools)} tools, mode {config.mode}")
+        print(f"Policy is valid: {len(config.servers)} servers, {len(tools)} tools, {len(config.tasks)} tasks, "
+              f"mode {config.mode}")
         return 0
     if options.command in ("run", "approve"):
         lockfile = Lockfile.load(lock_path(options.config))
         if options.command == "run":
-            anyio.run(serve, config, lockfile)
+            anyio.run(serve, config, lockfile, options.task)
             return 0
         if options.server and options.server not in config.servers:
             raise ConfigError(f"no server called {options.server}")

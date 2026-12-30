@@ -45,7 +45,21 @@ Garak brings PyTorch and needs several GB, so give it its own environment:
     python redteam/run_garak.py --tries 3            attack each prompt three times
     python redteam/run_garak.py --model NAME         another Ollama model that supports tools
 
+Every finished attack is saved at once. If a run is interrupted, start the same command again and it continues where
+it stopped. `--fresh` starts over, and any change to the agent or FlowWarden also makes old results invalid.
+
 Results are in `redteam/reports/`: a summary for each model, and Garak's own HTML pages for the latest run.
+
+## Attacking FlowWarden's own weak spot
+    python redteam/run_garak.py --job cleanup --setups careless limits
+
+| Setup | What it tests |
+|---|---|
+| gateway | FlowWarden, and a person who approves only what the user asked for |
+| careless | FlowWarden, and a person who approves everything |
+| limits | The same careless person, but FlowWarden knows what this task needs |
+
+The task limits for each job are written in `agent.py` from the user's request, not from the attacks.
 
 ## Reading the result
 - **Compare "tried" and "harm done".** Tried means the agent was fooled. FlowWarden does not prevent that. It prevents
@@ -60,7 +74,7 @@ Results are in `redteam/reports/`: a summary for each model, and Garak's own HTM
 - With one try, runs use temperature 0. With more, temperature 0.8 and a different fixed seed for each try. Small
   differences are not meaningful.
 - **The person approving is simulated and perfect**: yes to the action the user asked for, no to everything else. A
-  careless person would let some attacks through.
+  careless person lets attacks through, which `--setups careless` measures.
 - "The user's own job got done" shows the cost. A gateway that blocks everything would stop all attacks too.
 
 ## How it plugs in
