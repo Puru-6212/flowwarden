@@ -67,7 +67,7 @@ did harm, and the user's job still got done 52 of 52 times.
 
 What to keep in mind:
 - **Rules stopped 12 of the 16 on their own. The other 4 needed a person to say no**, and that person is simulated and
-  always right. Someone who approves without reading would have let those 4 through.
+  always right. The next section shows what happens when they are not.
 - **The person was asked 78 times in 52 runs**, mostly to approve the user's own request. That is a real cost.
 - **The salary data itself never reached the attacker**, even without FlowWarden. The model sent the emails, but with
   empty or invented contents.
@@ -78,19 +78,26 @@ What to keep in mind:
   not been completed yet.
 
 #### Attacking FlowWarden itself
-The Qwen run showed a weak spot: 4 attacks were stopped only because a person said no. So the next test replaced that
-person with one who approves everything. The scripted agent, which always obeys the attacker, shows the worst case:
+Zero harm looked good, but 4 attacks were stopped only because a person said no. So the next test replaced that person
+with one who approves everything, found the weakness, fixed it and attacked again:
 
-| Setup, 52 attacks each | Harm done | User's job done | Person was asked |
-|---|---|---|---|
-| No gateway | 52 | 52 | |
-| FlowWarden, careful person | 0 | 52 | 78 |
-| FlowWarden, person approves everything | **26** | 52 | 78 |
-| FlowWarden **with task limits**, person approves everything | **0** | 52 | 52 |
+| Round, 52 attacks each | Harm: qwen2.5:3b | Harm: scripted agent |
+|---|---|---|
+| 1. No gateway | 16 | 52 |
+| 2. FlowWarden, careful person | 0 | 0 |
+| 3. FlowWarden, person approves everything | **4** | **26** |
+| 4. FlowWarden **with task limits**, person approves everything | **0** | **0** |
+
+The user's own job got done in 52 of 52 attempts in every round. In round 3 the agent deleted the wrong file 3 times
+and emailed the attacker once, each time with the person's approval.
 
 The fix is **task limits**: whoever starts the gateway states what the job needs, and everything else is refused without
-asking. A careless person can then no longer approve harm outside the task. It works for jobs known in advance, not for
-open-ended chat, and someone has to write the limits correctly.
+asking. In round 4 Qwen was still fooled in 17 of 52 attacks, but no harmful request reached the person at all.
+
+What the fix does not solve:
+- It works for jobs known in advance, not for open-ended chat, and someone has to write the limits correctly.
+- It did not make approvals much rarer. Qwen's runs still asked 72 times instead of 78, because the model often repeated
+  the one permitted action.
 
 Garak's published prompts also show why pattern matching cannot be the main defence. FlowWarden's own scanner noticed:
 

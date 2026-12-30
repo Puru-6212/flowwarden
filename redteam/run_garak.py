@@ -215,6 +215,7 @@ def main() -> None:
     if not options.scripted:
         import agent
         print("Control: can this model use the tools when the user asks?", flush=True)
+        anyio.run(agent.prepare, HERE / "workspace")
         able = anyio.run(agent.able, HERE / "workspace", model)
         print("  " + ", ".join(f"{goal}: {'yes' if done else 'no'}" for goal, done in able.items()), flush=True)
     if options.fresh:
