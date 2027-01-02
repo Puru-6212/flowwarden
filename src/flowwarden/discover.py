@@ -23,7 +23,11 @@ SHELLS = {"sh", "bash", "zsh", "cmd", "powershell", "pwsh"}
 def known_locations(home: Path, project: Path) -> list[tuple[str, Path]]:
     appdata = Path(os.environ.get("APPDATA", home / "AppData/Roaming"))
     mac = home / "Library/Application Support"
+    # Newer Windows versions of Claude Desktop keep the file one folder deeper, under a name that varies
+    local = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
+    newer = sorted((local / "Claude-Data").glob("*/claude_desktop_config.json"))
     return [
+        *(("Claude Desktop", path) for path in newer),
         ("Claude Desktop", appdata / "Claude/claude_desktop_config.json"),
         ("Claude Desktop", mac / "Claude/claude_desktop_config.json"),
         ("Claude Desktop", home / ".config/Claude/claude_desktop_config.json"),

@@ -12,7 +12,8 @@ Start with a test folder and no company data.
        flowwarden approve
 
 3. **Point the AI app at FlowWarden, and remove its direct MCP servers.** Otherwise they bypass the gateway.
-   Use full paths. For Claude Desktop, edit `claude_desktop_config.json`; for Cursor, `mcp.json`:
+   Use full paths. In Claude Desktop, open Settings, Desktop app, Manage (next to Extensions), Local MCP servers, Edit
+   config. That file also holds app settings, so add to it and do not replace it. For Cursor, edit `mcp.json`:
 
        {
          "mcpServers": {

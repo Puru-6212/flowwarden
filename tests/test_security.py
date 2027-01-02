@@ -365,6 +365,7 @@ def test_hash_does_not_depend_on_key_order():
 
 def test_discover_finds_risks_and_never_prints_secrets(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".cursor").mkdir()
@@ -381,6 +382,14 @@ def test_discover_finds_risks_and_never_prints_secrets(tmp_path, monkeypatch, ca
     assert any("https" in i for i in found["remote"]) and found["safe"] == []
     assert main(["discover", "--fail-on-high"]) == 1
     assert "hunter2" not in capsys.readouterr().out
+
+
+def test_discover_finds_the_newer_claude_desktop_location(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    folder = tmp_path / "Local/Claude-Data/some_app_name"
+    folder.mkdir(parents=True)
+    (folder / "claude_desktop_config.json").write_text('{"mcpServers": {"new": {"command": "node"}}}')
+    assert [item["server"] for item in discover(tmp_path, tmp_path)] == ["new"]
 
 
 def test_cli_reports_errors_without_a_traceback(tmp_path, capsys):

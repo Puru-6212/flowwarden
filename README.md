@@ -137,10 +137,16 @@ Needs Python 3.11 or newer.
     pip install -e ".[dev]"
 
     python lab/demo.py              one hijacked agent, and what gets stopped
-    pytest                          103 tests
+    pytest                          104 tests
     flowwarden discover             MCP servers on this computer
 
 The demo writes `demo-output/report.html`. To use FlowWarden with a real AI app, see [docs/SETUP.md](docs/SETUP.md).
+
+### Checked with a real AI app
+On 2 January 2027 it ran in front of Claude Desktop on Windows, with the official filesystem server and a test folder. A
+read outside the folder was blocked. After the AI read a supplier note containing a hidden order, writing a file needed
+a person: the first request was rejected and nothing was written, the second was approved and worked. That was one short
+session, not long-term use.
 
 ## Policy example
 ```yaml
